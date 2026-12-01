@@ -8,15 +8,34 @@
       <span class="badge badge-{{ s.status }}">{{ s.status_label }}</span>
     </h1>
     <p class="muted">
-      创建于 {{ s.job.created_at }} · 共 {{ s.strip_count }} 条并排条带 ·
-      每步移板固定 2 秒
+      创建于 {{ s.job.created_at }} · {{ s.job.paper_size }} 英寸相纸 ·
+      共 {{ s.strip_count }} 条并排条带 · 每步移板固定 2 秒
     </p>
   </div>
   <div class="head-actions">
     <a class="btn btn-secondary" href="{{ url_for('web.index') }}">任务列表</a>
+    <a class="btn btn-secondary" href="{{ url_for('web.tank_list') }}">药液槽账</a>
     <a class="btn btn-primary" href="{{ url_for('web.new_job') }}">换纸 / 新建任务</a>
   </div>
 </section>
+
+{% if s.tank_info %}
+<div class="banner {% if s.status == 'spoiled' %}banner-danger{% else %}banner-success{% endif %}" role="status">
+  <div class="banner-icon">{% if s.status == 'spoiled' %}⚠{% else %}🧪{% endif %}</div>
+  <div class="banner-body">
+    <h2>
+      {% if s.status == 'spoiled' %}本纸已下槽且现已超量，请从药液槽中挑出
+      {% else %}本纸已下槽显影{% endif %}
+    </h2>
+    <p>
+      药液槽 <a class="mono" href="{{ url_for('web.tank_detail', tank_id=s.tank_info.tank_id) }}">#{{ s.tank_info.tank_id }}</a>
+      （{{ s.tank_info.paper_size }} 英寸）· 批次 <span class="mono">#{{ s.tank_info.batch_id }}</span>
+      · 下槽时间 {{ s.tank_info.created_at }}
+      {% if s.status == 'spoiled' %}—— 已耗药液照计，槽余量不回补。{% endif %}
+    </p>
+  </div>
+</div>
+{% endif %}
 
 {% if s.status == 'spoiled' %}
 <div class="banner banner-danger" role="alert">

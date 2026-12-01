@@ -1,0 +1,169 @@
+{% extends "base.html" %}
+{% block title %}药液槽 #{{ t.tank_id }} 槽账 · 暗房{% endblock %}
+{% block content %}
+<section class="page-head">
+  <div>
+    <h1>
+      药液槽 <span class="mono">#{{ t.tank_id }}</span>
+      <span class="badge badge-active">{{ t.paper_size }} 英寸相纸</span>
+      {% if t.exhausted %}<span class="badge badge-spoiled">余量已尽</span>{% endif %}
+    </h1>
+    <p class="muted">登记于 {{ t.tank.created_at }} · 新配药液容量 {{ t.capacity }} 张 · 重启后仍可按槽查批次与余量</p>
+  </div>
+  <div class="head-actions">
+    <a class="btn btn-secondary" href="{{ url_for('web.tank_list') }}">← 返回槽列表</a>
+  </div>
+</section>
+
+<section class="card capacity-card">
+  <div class="capacity-grid">
+    <div class="capacity-item">
+      <div class="capacity-label">容量</div>
+      <div class="capacity-num mono">{{ t.capacity }}</div>
+      <div class="capacity-sub">张</div>
+    </div>
+    <div class="capacity-item">
+      <div class="capacity-label">已耗药液</div>
+      <div class="capacity-num mono">{{ t.used }}</div>
+      <div class="capacity-sub">张（按实际下槽明细）</div>
+    </div>
+    <div class="capacity-item capacity-remain {% if t.exhausted %}is-exhausted{% endif %}">
+      <div class="capacity-label">本槽还能显影</div>
+      <div class="capacity-num mono strong">{{ t.remaining }}</div>
+      <div class="capacity-sub">张 {{ t.paper_size }} 相纸</div>
+    </div>
+  </div>
+</section>
+
+{% if t.spoiled_dipped %}
+<div class="banner banner-danger" role="alert">
+  <div class="banner-icon">⚠</div>
+  <div class="banner-body">
+    <h2>有已下槽相纸因补记实曝变为超量，请工位挑出</h2>
+    <p>
+      以下相纸下槽之后又登记了实曝并出现条带超量；药液已耗、<strong>余量照计不回补</strong>，
+      请从本槽中挑出这些纸：
+    </p>
+    <ul class="pick-list">
+      {% for item in t.spoiled_dipped %}
+      <li>
+        <strong>相纸 #{{ item.job_id }}</strong>（批次 #{{ item.batch_id }}，{{ item.paper_size }} 英寸）
+        —— {{ item.spoil_detail or '有条带累计实曝超过目标' }}
+        <a class="btn btn-danger btn-xs" href="{{ url_for('web.job_detail', job_id=item.job_id) }}">查看该纸</a>
+      </li>
+      {% endfor %}
+    </ul>
+  </div>
+</div>
+{% endif %}
+
+{# ---------------- 整批下槽确认 ---------------- #}
+<section class="card">
+  <div class="card-head">
+    <h2>勾选相纸 · 整批确认下槽</h2>
+    <span class="version-tag">仅列同尺寸（{{ t.paper_size }} 英寸）相纸 · 可下槽 {{ t.eligible_count }} 张</span>
+  </div>
+  <p class="hint">
+    以确认生效瞬间的状态为准：每张都须已补足且从未下槽，整批张数须在余量（{{ t.remaining }} 张）内。
+    条件不符将整批退回，槽账与余量不变。本表单带一次性确认单号，重复提交同一表单按原单重发处理（只扣一次）。
+  </p>
+
+  {% if t.exhausted %}
+  <p class="empty-inline">本槽余量已尽，不能再确认下槽；请登记新配药液槽。</p>
+  {% elif not t.candidates %}
+  <p class="empty-inline">还没有 {{ t.paper_size }} 英寸的相纸任务。先到「新建相纸任务」录入并补足一张相纸。</p>
+  {% else %}
+  <form method="post" action="{{ url_for('web.confirm_batch_web', tank_id=t.tank_id) }}" id="confirm-form">
+    <input type="hidden" name="client_key" value="{{ t.form_client_key }}">
+    <div class="table-wrap">
+      <table class="table table-candidates">
+        <thead>
+          <tr>
+            <th class="check-col"><input type="checkbox" id="check-all" class="js-check-all" aria-label="全选可下槽相纸"></th>
+            <th>相纸任务</th>
+            <th>创建时间</th>
+            <th>条带数</th>
+            <th>当前状态</th>
+            <th>下槽校验</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for c in t.candidates %}
+          <tr class="{% if c.eligible %}row-eligible{% elif c.dipped %}row-dipped{% else %}row-blocked{% endif %}">
+            <td class="check-col">
+              {% if c.eligible %}
+              <input type="checkbox" name="job_ids" value="{{ c.job_id }}" class="js-job-check">
+              {% else %}
+              <input type="checkbox" disabled aria-label="不可选">
+              {% endif %}
+            </td>
+            <td><a class="mono strong" href="{{ url_for('web.job_detail', job_id=c.job_id) }}">#{{ c.job_id }}</a></td>
+            <td class="nowrap muted">{{ c.created_at }}</td>
+            <td class="mono">{{ c.strip_count }}</td>
+            <td><span class="badge badge-{{ c.status }}">{{ c.status_label }}</span></td>
+            <td>
+              {% if c.eligible %}
+                <span class="tag tag-ok">可下槽</span>
+              {% else %}
+                <span class="tag tag-warn">{{ c.reject_reasons|join('；') }}</span>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <div class="form-actions">
+      <button type="submit" class="btn btn-primary btn-lg">整批确认下槽</button>
+      <span class="hint">已勾选 <strong id="selected-count" class="mono">0</strong> 张 · 当前余量 {{ t.remaining }} 张</span>
+    </div>
+  </form>
+  {% endif %}
+</section>
+
+{# ---------------- 批次与明细台账 ---------------- #}
+<section class="card">
+  <div class="card-head">
+    <h2>下槽批次台账</h2>
+    <span class="version-tag">共 {{ t.batch_count }} 批 · SQLite 持久化</span>
+  </div>
+  {% if t.batches %}
+    {% for b in t.batches|reverse %}
+    <div class="batch-block">
+      <div class="batch-head">
+        <h3>批次 <span class="mono">#{{ b.id }}</span> · {{ b.sheet_count }} 张
+          <span class="muted nowrap">{{ b.created_at }}</span>
+        </h3>
+        <span class="version-tag mono">单号 {{ b.client_key[:8] }}…</span>
+      </div>
+      <div class="table-wrap">
+        <table class="table table-compact">
+          <thead>
+            <tr><th>相纸</th><th>尺寸</th><th>当前状态</th><th>说明</th><th>下槽时间</th></tr>
+          </thead>
+          <tbody>
+            {% for e in b.entries %}
+            <tr class="{% if e.spoiled %}row-mismatch{% endif %}">
+              <td><a class="mono strong" href="{{ url_for('web.job_detail', job_id=e.job_id) }}">#{{ e.job_id }}</a></td>
+              <td>{{ e.paper_size }} 英寸</td>
+              <td><span class="badge badge-{{ e.job_status }}">{{ e.status_label }}</span></td>
+              <td>
+                {% if e.spoiled %}
+                  <span class="tag tag-warn">⚠ 下槽后超量，请挑出（药液已耗照计）</span>
+                {% else %}
+                  <span class="tag tag-ok">正常</span>
+                {% endif %}
+              </td>
+              <td class="nowrap muted">{{ e.created_at }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+    {% endfor %}
+  {% else %}
+  <p class="empty-inline">本槽还没有下槽批次。</p>
+  {% endif %}
+</section>
+{% endblock %}

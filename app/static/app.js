@@ -58,8 +58,35 @@
     }
   }
 
+  function initTankConfirm() {
+    var form = document.getElementById("confirm-form");
+    if (!form) return;
+    var checkAll = document.getElementById("check-all");
+    var boxes = Array.prototype.slice.call(form.querySelectorAll(".js-job-check"));
+    var counter = document.getElementById("selected-count");
+
+    function refresh() {
+      var n = boxes.filter(function (b) { return b.checked; }).length;
+      if (counter) counter.textContent = String(n);
+      if (checkAll) {
+        checkAll.checked = boxes.length > 0 && n === boxes.length;
+        checkAll.indeterminate = n > 0 && n < boxes.length;
+      }
+    }
+
+    if (checkAll) {
+      checkAll.addEventListener("change", function () {
+        boxes.forEach(function (b) { b.checked = checkAll.checked; });
+        refresh();
+      });
+    }
+    boxes.forEach(function (b) { b.addEventListener("change", refresh); });
+    refresh();
+  }
+
   document.addEventListener("DOMContentLoaded", function () {
     initTargetForm();
     initRecordPrefill();
+    initTankConfirm();
   });
 })();

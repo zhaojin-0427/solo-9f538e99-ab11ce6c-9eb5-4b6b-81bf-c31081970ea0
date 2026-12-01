@@ -19,6 +19,16 @@
 
 <form method="post" action="{{ url_for('web.create_job_web') }}" class="card form-card" id="target-form" novalidate>
   <div class="form-row">
+    <label for="paper-size" class="field-label">相纸尺寸</label>
+    <select id="paper-size" name="paper_size" class="input input-sm">
+      {% for size in paper_sizes %}
+      <option value="{{ size }}" {% if current_paper_size == size %}selected{% endif %}>{{ size }} 英寸</option>
+      {% endfor %}
+    </select>
+    <span class="hint">药液槽按同尺寸相纸登记容量；下槽时尺寸必须与槽一致。</span>
+  </div>
+
+  <div class="form-row">
     <label for="strip-count" class="field-label">条带数量</label>
     <select id="strip-count" name="count" class="input input-sm">
       {% for c in range(1, 7) %}

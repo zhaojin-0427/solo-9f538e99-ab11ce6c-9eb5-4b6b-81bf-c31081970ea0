@@ -7,6 +7,11 @@
 实际照到的条带与整秒数；同号同内容只记一次，同号内容有出入则退回；
 每次登记都按最新实曝重排；任一条带超量则保留实曝记录、停止续排并提示换纸。
 
+另有**药液槽（显影槽）下槽登记**：每槽登记一种尺寸的新配药液能处理的同尺寸
+相纸张数；工位在槽账页勾选已补足的相纸整批确认下槽，系统按确认生效瞬间的
+状态逐张校验，条件不符整批退回、余量不变；原单重发只扣一次；已下槽的纸若
+因补记实曝变超量，槽账标出供工位挑出，已耗药液照计。
+
 ## 快速开始（Docker Compose，推荐）
 
 ```bash
@@ -78,6 +83,25 @@ DARKROOM_DB=./data/darkroom.db gunicorn -w 2 -k gthread --threads 4 \
      说明超量明细，所有实曝记录保留，不再生成排程；仍可继续登记实曝日志。
 4. 超量后点 **更换相纸 / 新建任务** 开始下一张纸。
 
+## 药液槽下槽流程
+
+1. 顶栏点 **药液槽账** → 选择相纸尺寸、填写这槽新配药液能处理的**同尺寸相纸张数**，
+   登记一个药液槽。槽账显示容量 / 已耗 / **本槽还能显影几张**（余量实时计算）。
+2. 相纸任务状态为 **已补足** 后，进入对应尺寸的药液槽页，勾选相纸并
+   **整批确认下槽**。确认以事务生效瞬间的状态为准，逐张校验：
+   - 每张都必须**已补足**（任务状态 `completed`）且**从未下槽**（一张纸至多下槽一次）；
+   - 相纸尺寸必须与槽一致；
+   - 整批张数必须在该槽**当前余量**内。
+   任一条件不符 → **整批退回**（页面红字 / API 409，逐张说明原因），
+   槽账与余量照旧，不写任何明细。
+3. **原单重发**：每个确认表单带一次性确认单号（`client_key`），重复提交同一表单
+   （或 API 重发同一 `client_key`）返回原批次，药液**只扣一次**。
+4. 已下槽的纸若在任务页**补记实曝**后变为超量：刷新槽账时该纸被
+   **红色标出供工位挑出**（横幅 + 批次明细），**已耗药液照计、余量不回补**；
+   该纸也不能再次下槽。
+5. 全部数据落 SQLite（`tanks / tank_batches / tank_entries`），**重启后仍可按槽
+   查批次与余量**。
+
 ## HTTP / JSON API
 
 所有 API 返回 JSON；错误返回 `{"ok": false, "error": "..."}` 与合适状态码。
@@ -86,11 +110,21 @@ DARKROOM_DB=./data/darkroom.db gunicorn -w 2 -k gthread --threads 4 \
 | --- | --- |
 | `GET /healthz` | 健康检查 |
 | `GET /api/jobs` | 任务列表（含目标摘要、记录数、状态） |
-| `POST /api/jobs` | 建任务并生成初始排程；body：`{"targets": [3,3,3]}`（1～6 个 0～6 整数，也接受 `"2,2,2"` 字符串）→ 201 含完整 state |
+| `POST /api/jobs` | 建任务并生成初始排程；body：`{"targets": [3,3,3], "paper_size": "8×10"}`（`paper_size` 可省略，默认 `8×10`）→ 201 含完整 state |
 | `GET /api/jobs/<id>` | 任务完整状态：目标、实曝合计、条带状态、台账、全部排程版本、当前计划 |
 | `POST /api/jobs/<id>/records` | 登记实曝；body：`{"op_no":1,"start":1,"end":3,"seconds":2}` 或 `{"op_no":1,"strips":[1,2,3],"seconds":2}` |
 | `POST /api/plan/preview` | 只算排程不落库：`{"targets":[6,0,6]}` |
 | `GET /api/plan/preview?targets=6,0,6` | 同上的 GET 形式 |
+| `GET /api/tanks` | 药液槽列表（含容量、已耗、实时余量、批次数、待挑出数） |
+| `POST /api/tanks` | 登记新配药液槽：`{"paper_size":"8×10","capacity":20}` → 201 |
+| `GET /api/tanks/<id>` | 槽账完整状态：容量/余量、同尺寸相纸候选（含可下槽与退回原因）、全部批次与明细、待挑出超量纸 |
+| `POST /api/tanks/<id>/confirm` | 整批确认下槽：`{"job_ids":[1,2],"client_key":"<唯一单号>"}`（`client_key` 可省略，服务端生成）|
+
+下槽确认接口的 `outcome`：
+
+- `confirmed`：整批通过已写入（HTTP 200，带 `batch` 与最新 `state`）；
+- `duplicate_batch`：同一 `client_key` 原单重发，返回原批、只扣一次（HTTP 200）；
+- `rejected`：条件不符整批退回（HTTP 409，`error` 逐张列明原因，槽账余量不变）。
 
 登记接口的 `outcome`：
 
@@ -107,6 +141,14 @@ curl -s -X POST localhost:5000/api/jobs -H 'Content-Type: application/json' \
 
 curl -s -X POST localhost:5000/api/jobs/1/records -H 'Content-Type: application/json' \
   -d '{"op_no":1,"start":1,"end":3,"seconds":3}' | python3 -m json.tool
+
+# 登记一个 8×10、容量 20 张的药液槽
+curl -s -X POST localhost:5000/api/tanks -H 'Content-Type: application/json' \
+  -d '{"paper_size":"8×10","capacity":20}'
+
+# 整批确认下槽（带幂等单号；重发同一单号只扣一次）
+curl -s -X POST localhost:5000/api/tanks/1/confirm -H 'Content-Type: application/json' \
+  -d '{"job_ids":[1,2],"client_key":"order-2026-12-01-001"}'
 ```
 
 ## 排程算法
@@ -130,15 +172,21 @@ curl -s -X POST localhost:5000/api/jobs/1/records -H 'Content-Type: application/
 
 ## 数据模型（SQLite）
 
-- `jobs`：任务（相纸）、条带数、状态 `active/completed/spoiled`、超量明细、时间戳；
+- `jobs`：任务（相纸）、**相纸尺寸 `paper_size`**、条带数、状态
+  `active/completed/spoiled`、超量明细、时间戳；
 - `targets`：每条带目标秒数（0～6，`UNIQUE(job_id, strip_index)`）；
 - `plan_versions` / `plan_steps`：每次排程一个版本；步骤含任务内全局唯一
   `op_no`、区间端点、开灯秒数、移板秒数、本步总用时；
 - `actual_records`：实曝台账，`UNIQUE(job_id, op_no)` 保证一个操作号只有
   一条权威内容；`content_key` 为规范化内容指纹。
+- `tanks`：药液槽，一槽一种相纸尺寸与容量（新配药液可处理张数）；
+- `tank_batches`：下槽批次，`client_key UNIQUE` 实现原单重发只扣一次；
+- `tank_entries`：下槽明细，`job_id UNIQUE` 保证**一张相纸至多下槽一次**；
+  余量 = `tanks.capacity − COUNT(tank_entries)`，按实际明细实时计算。
 
-登记事务使用 `BEGIN IMMEDIATE` + `busy_timeout`，配合唯一约束保证
-并发下“同号同内容幂等 / 同号异内容冲突退回”的语义。数据库开启 WAL。
+旧数据库启动时若 `jobs` 缺 `paper_size` 列会自动 `ALTER TABLE` 补齐默认尺寸
+（见 `app/db.py` 的 `init_db`）。登记与下槽事务都用 `BEGIN IMMEDIATE` +
+`busy_timeout`，配合唯一约束保证并发语义；数据库开启 WAL。
 
 ## 测试与自测
 
@@ -147,12 +195,19 @@ pip install -r requirements.txt
 python -m unittest discover -s tests -v
 ```
 
-`tests/` 共 28 个用例，覆盖规划器最优性/边界/确定性/性能、表单与 API、
-正常补曝全流程、重复幂等、冲突退回、部分实曝重排、不同覆盖范围重排、
-误曝超量保留记录与停止续排、页面渲染与 404。
+`tests/` 共 49 个用例：
+
+- `test_planner.py` / `test_flow.py`（28 例）：规划器最优性/边界/确定性/性能、
+  表单与 API、正常补曝全流程、重复幂等、冲突退回、部分实曝重排、误曝超量、
+  页面渲染与 404；
+- `test_tanks.py`（21 例）：建槽与校验、正常整批下槽与余量核减、
+  未补足/超量/尺寸不符/已下槽/超余量的**整批原子退回**、原单重发幂等、
+  已下槽纸补记超量后槽账标出且药液照计、并发确认不超卖、重启持久化、
+  旧库自动迁移。
 
 另有真实 HTTP 冒烟脚本（对 gunicorn 起服务后运行）：
-`/tmp/darkroom-live/smoke.py`（不在仓库内），本轮 25 项检查全部通过。
+`/tmp/darkroom-live/smoke.py`（不在仓库内），本轮 26 项检查全部通过，
+覆盖一次正常下槽与一次“补记实曝撞上确认”的完整链路。
 
 ## 目录结构
 
@@ -161,12 +216,13 @@ python -m unittest discover -s tests -v
 ├── app/
 │   ├── __init__.py      # Flask 工厂、错误处理、健康检查
 │   ├── planner.py       # 纯函数排程 DP 与内容校验
-│   ├── db.py            # SQLite 连接/Schema
-│   ├── service.py      # 建任务、登记事务、重排、状态机
+│   ├── db.py            # SQLite 连接/Schema（含药液槽表与旧库迁移）
+│   ├── service.py       # 建任务、登记事务、重排、状态机
+│   ├── tanks.py         # 药液槽：建槽、整批下槽确认、槽账查询
 │   ├── routes.py        # 页面路由 + /api JSON 接口
-│   ├── templates/       # base/index/new/job/404（中文 UI）
-│   └── static/          # style.css、app.js（数量联动/预填增强）
-├── tests/               # unittest 套件（28 例）
+│   ├── templates/       # base/index/new/job/tanks/tank_detail/404（中文 UI）
+│   └── static/          # style.css、app.js（数量联动/预填/勾选联动）
+├── tests/               # unittest 套件（49 例）
 ├── wsgi.py              # gunicorn 入口（wsgi:app）
 ├── requirements.txt
 ├── Dockerfile
@@ -177,12 +233,14 @@ python -m unittest discover -s tests -v
 
 ## 已知限制 / 未完成项
 
-- 本构建沙箱内**没有 Docker CLI / daemon**（仅有容器环境与 `docker-init`），
-  因此未在本机实际执行 `docker compose up --build`；已校验 Compose YAML、
-  Dockerfile 引用与构建上下文，并使用与镜像相同的 Python 3.11、
-  相同版本的 Flask/gunicorn 和同一 `wsgi:app` 入口在本机以 gunicorn
-  （2 worker + gthread）完成了真实 HTTP 全流程验证。
+- 本构建沙箱内**没有 Docker CLI / daemon**，因此未在本机实际执行
+  `docker compose up --build`；已校验 Compose YAML、Dockerfile 引用与构建上下文
+  （新模块随 `COPY app` 一并进镜像，无需改 Dockerfile），并使用与镜像相同的
+  Python 3.11、相同版本 Flask/gunicorn 和同一 `wsgi:app` 入口，在本机以
+  gunicorn（2 worker + gthread，4 线程）完成真实 HTTP 全流程与重启持久化验证。
 - 未引入浏览器自动化（Playwright）点击测试；页面行为由 Flask test client
-  与真实 HTTP 请求覆盖，前端 JS 仅做数量行联动与表单预填，核心流程
-  不依赖 JavaScript。
+  与真实 HTTP 请求覆盖，前端 JS 仅做数量行联动、表单预填与勾选计数，
+  核心流程不依赖 JavaScript。
 - 定位为单工位暗房工具，未做登录/多用户与权限；SQLite 适合小规模并发。
+- 药液槽暂不支持补配/扩容（容量在建槽时固定），也不提供删除槽的入口；
+  余量耗尽后请登记新槽。

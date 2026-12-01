@@ -16,6 +16,7 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS jobs (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
     created_at    TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+    paper_size    TEXT NOT NULL DEFAULT '8×10',   -- 相纸尺寸（与药液槽同尺寸匹配）
     strip_count   INTEGER NOT NULL CHECK (strip_count BETWEEN 1 AND 6),
     status        TEXT NOT NULL DEFAULT 'active'
                   CHECK (status IN ('active', 'completed', 'spoiled')),
@@ -66,10 +67,41 @@ CREATE TABLE IF NOT EXISTS actual_records (
     UNIQUE (job_id, op_no)
 );
 
+-- 药液槽：每槽登记一种尺寸的新配药液可处理的同尺寸相纸张数
+CREATE TABLE IF NOT EXISTS tanks (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at    TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+    paper_size    TEXT NOT NULL,
+    capacity      INTEGER NOT NULL CHECK (capacity >= 1)
+);
+
+-- 下槽批次：整批确认、原子生效；client_key 保证原单重发只扣一次
+CREATE TABLE IF NOT EXISTS tank_batches (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    tank_id       INTEGER NOT NULL REFERENCES tanks(id) ON DELETE CASCADE,
+    client_key    TEXT NOT NULL UNIQUE,
+    sheet_count   INTEGER NOT NULL CHECK (sheet_count >= 1),
+    note          TEXT,
+    created_at    TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+);
+
+-- 下槽明细：一张相纸至多下槽一次
+CREATE TABLE IF NOT EXISTS tank_entries (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    tank_id       INTEGER NOT NULL REFERENCES tanks(id) ON DELETE CASCADE,
+    batch_id      INTEGER NOT NULL REFERENCES tank_batches(id) ON DELETE CASCADE,
+    job_id        INTEGER NOT NULL UNIQUE REFERENCES jobs(id) ON DELETE CASCADE,
+    paper_size    TEXT NOT NULL,
+    created_at    TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+);
+
 CREATE INDEX IF NOT EXISTS idx_targets_job ON targets(job_id);
 CREATE INDEX IF NOT EXISTS idx_plan_versions_job ON plan_versions(job_id);
 CREATE INDEX IF NOT EXISTS idx_plan_steps_job ON plan_steps(job_id);
 CREATE INDEX IF NOT EXISTS idx_records_job ON actual_records(job_id);
+CREATE INDEX IF NOT EXISTS idx_batches_tank ON tank_batches(tank_id);
+CREATE INDEX IF NOT EXISTS idx_entries_tank ON tank_entries(tank_id);
+CREATE INDEX IF NOT EXISTS idx_entries_batch ON tank_entries(batch_id);
 """
 
 
@@ -102,4 +134,8 @@ def close_db(_exc: Optional[BaseException] = None) -> None:
 
 def init_db(db: sqlite3.Connection) -> None:
     db.executescript(SCHEMA)
+    # 兼容在本特性之前创建的数据库：jobs 表可能没有 paper_size 列
+    cols = {row["name"] for row in db.execute("PRAGMA table_info(jobs)").fetchall()}
+    if "paper_size" not in cols:
+        db.execute("ALTER TABLE jobs ADD COLUMN paper_size TEXT NOT NULL DEFAULT '8×10'")
     db.execute("PRAGMA journal_mode = WAL")

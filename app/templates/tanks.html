@@ -1,0 +1,112 @@
+{% extends "base.html" %}
+{% block title %}药液槽账 · 暗房条带补光排程{% endblock %}
+{% block content %}
+<section class="page-head">
+  <div>
+    <h1>药液槽账（下槽登记）</h1>
+    <p class="muted">
+      每槽登记一种尺寸的新配药液可处理的同尺寸相纸张数。相纸补足后，在槽账页勾选并整批确认下槽；
+      确认瞬间逐张校验，条件不符整批退回、余量不变。
+    </p>
+  </div>
+</section>
+
+<section class="card">
+  <div class="card-head">
+    <h2>登记新配药液槽</h2>
+    <span class="version-tag">一槽一种尺寸</span>
+  </div>
+  {% if tank_error %}
+  <div class="flash flash-error" role="alert">
+    <span class="flash-icon">✕</span><span>{{ tank_error }}</span>
+  </div>
+  {% endif %}
+  <form method="post" action="{{ url_for('web.create_tank_web') }}" class="tank-form">
+    <div class="form-grid-3">
+      <div class="field">
+        <label for="tank-paper-size">相纸尺寸</label>
+        <select id="tank-paper-size" name="paper_size" class="input" required>
+          {% for size in paper_sizes %}
+          <option value="{{ size }}" {% if form_paper_size == size %}selected{% endif %}>{{ size }} 英寸</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label for="tank-capacity">本槽可处理张数</label>
+        <input type="number" id="tank-capacity" name="capacity" min="1" step="1" required
+               class="input" inputmode="numeric" placeholder="如 20"
+               value="{{ form_capacity or '' }}">
+      </div>
+      <div class="field field-action">
+        <button type="submit" class="btn btn-primary">登记药液槽</button>
+      </div>
+    </div>
+  </form>
+</section>
+
+{% if tanks %}
+<div class="card table-card">
+  <div class="card-head">
+    <h2>全部药液槽</h2>
+    <span class="version-tag">余量按实际下槽明细实时计算</span>
+  </div>
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>槽号</th>
+          <th>相纸尺寸</th>
+          <th class="num">容量（张）</th>
+          <th class="num">已耗（张）</th>
+          <th class="num">剩余（张）</th>
+          <th class="num">批次数</th>
+          <th>待挑出（已下槽后超量）</th>
+          <th>登记时间</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for t in tanks %}
+        <tr class="{% if t.exhausted %}row-exhausted{% endif %}">
+          <td><span class="op-no">#{{ t.id }}</span></td>
+          <td><strong>{{ t.paper_size }} 英寸</strong></td>
+          <td class="num mono">{{ t.capacity }}</td>
+          <td class="num mono">{{ t.used }}</td>
+          <td class="num mono strong {% if t.exhausted %}text-danger{% else %}text-ok{% endif %}">{{ t.remaining }}</td>
+          <td class="num mono">{{ t.batch_count }}</td>
+          <td>
+            {% if t.spoiled_count %}
+              <span class="tag tag-warn">⚠ {{ t.spoiled_count }} 张待挑出</span>
+            {% else %}
+              <span class="tag tag-neutral">无</span>
+            {% endif %}
+          </td>
+          <td class="nowrap muted">{{ t.created_at }}</td>
+          <td class="text-right">
+            <a class="btn btn-secondary btn-sm" href="{{ url_for('web.tank_detail', tank_id=t.id) }}">查看槽账 / 下槽</a>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% else %}
+<div class="card empty">
+  <div class="empty-mark">🧪</div>
+  <h2>还没有药液槽</h2>
+  <p class="muted">先在上方登记一槽新配药液：选择相纸尺寸并填写该槽能处理的同尺寸相纸张数。</p>
+</div>
+{% endif %}
+
+<section class="card rules-card">
+  <h2>下槽规则</h2>
+  <ul class="rules">
+    <li>每张相纸<strong>至多下槽一次</strong>；已下槽的纸不可再次确认。</li>
+    <li>以确认生效瞬间为准：每张都必须<strong>已补足</strong>（任务状态「已补足」）且<strong>从未下槽</strong>，尺寸与槽一致。</li>
+    <li>整批张数必须在该槽<strong>当前余量</strong>内；任一条件不符则<strong>整批退回</strong>，槽账与余量照旧，并逐张说明原因。</li>
+    <li>原单重发（同一确认单）返回原批次，药液<strong>只扣一次</strong>。</li>
+    <li>已下槽的纸若因补记实曝变为超量，槽账会<strong>标出供工位挑出</strong>；已耗药液照计，不回补余量。</li>
+  </ul>
+</section>
+{% endblock %}

@@ -6,7 +6,10 @@
     <h1>相纸补光任务</h1>
     <p class="muted">录入至多 6 条并排条带各自需要的补光秒数（整数 0～6），系统排出用时最短的步骤；停灯后按操作号登记实曝，每次按实曝重排。</p>
   </div>
-  <a class="btn btn-primary" href="{{ url_for('web.new_job') }}">新建相纸任务</a>
+  <div class="head-actions">
+    <a class="btn btn-secondary" href="{{ url_for('web.tank_list') }}">药液槽账 / 下槽登记</a>
+    <a class="btn btn-primary" href="{{ url_for('web.new_job') }}">新建相纸任务</a>
+  </div>
 </section>
 
 {% if jobs %}
@@ -16,6 +19,7 @@
       <tr>
         <th>任务号</th>
         <th>创建时间</th>
+        <th>相纸尺寸</th>
         <th>条带数</th>
         <th>目标秒数（第 1～N 条）</th>
         <th>实曝登记</th>
@@ -29,6 +33,7 @@
       <tr class="row-status-{{ j.status }}">
         <td class="mono">#{{ j.id }}</td>
         <td class="nowrap">{{ j.created_at }}</td>
+        <td>{{ j.paper_size }} 英寸</td>
         <td>{{ j.strip_count }}</td>
         <td>
           <span class="chip-row">

@@ -48,16 +48,22 @@ def _row_to_dict(row: Optional[sqlite3.Row]) -> Optional[Dict[str, Any]]:
     return dict(row) if row is not None else None
 
 
-def create_job(db: sqlite3.Connection, targets: Sequence[Any]) -> int:
+def create_job(
+    db: sqlite3.Connection,
+    targets: Sequence[Any],
+    paper_size: Optional[str] = None,
+) -> int:
     """保存目标并生成初始最优排程，返回 job_id。"""
     from .planner import normalize_targets
+    from .tanks import normalize_paper_size
 
     normalized = normalize_targets(targets)
+    size = normalize_paper_size(paper_size)
     db.execute("BEGIN IMMEDIATE")
     try:
         cur = db.execute(
-            "INSERT INTO jobs (strip_count, status) VALUES (?, 'active')",
-            (len(normalized),),
+            "INSERT INTO jobs (paper_size, strip_count, status) VALUES (?, ?, 'active')",
+            (size, len(normalized)),
         )
         job_id = int(cur.lastrowid)
         for idx, seconds in enumerate(normalized, start=1):

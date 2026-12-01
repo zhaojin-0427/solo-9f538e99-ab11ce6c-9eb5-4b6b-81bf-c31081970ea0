@@ -24,6 +24,17 @@ from .service import (
     list_jobs,
     register_actual,
 )
+from .tanks import (
+    DEFAULT_PAPER_SIZE,
+    PAPER_SIZES,
+    TankError,
+    TankNotFound,
+    confirm_batch,
+    create_tank,
+    get_job_tank_info,
+    get_tank_state,
+    list_tanks,
+)
 
 web_bp = Blueprint("web", __name__)
 api_bp = Blueprint("api", __name__)
@@ -86,25 +97,38 @@ def index():
     return render_template("index.html", jobs=jobs)
 
 
-@web_bp.get("/jobs/new")
-def new_job():
-    return render_template("new.html", error=None)
-
-
 @web_bp.post("/jobs")
 def create_job_web():
     try:
         targets = parse_targets_form(request.form)
+        paper_size = request.form.get("paper_size") or DEFAULT_PAPER_SIZE
     except PlannerError as exc:
-        return render_template("new.html", error=str(exc)), 400
+        return render_template(
+            "new.html", error=str(exc), paper_sizes=PAPER_SIZES,
+            current_paper_size=request.form.get("paper_size") or DEFAULT_PAPER_SIZE,
+        ), 400
 
-    job_id = create_job(get_db(), targets)
+    try:
+        job_id = create_job(get_db(), targets, paper_size)
+    except TankError as exc:
+        return render_template(
+            "new.html", error=str(exc), paper_sizes=PAPER_SIZES,
+            current_paper_size=paper_size,
+        ), 400
     flash(
-        f"已保存 {len(targets)} 条条带的目标补光秒数，并按“开灯秒数 + 每步移板 2 秒”"
+        f"已保存 {len(targets)} 条条带的目标补光秒数（{paper_size} 相纸），并按“开灯秒数 + 每步移板 2 秒”"
         "排出用时最短的步骤。",
         "success",
     )
     return redirect(url_for("web.job_detail", job_id=job_id))
+
+
+@web_bp.get("/jobs/new")
+def new_job():
+    return render_template(
+        "new.html", error=None, paper_sizes=PAPER_SIZES,
+        current_paper_size=DEFAULT_PAPER_SIZE,
+    )
 
 
 @web_bp.get("/jobs/<int:job_id>")
@@ -113,6 +137,7 @@ def job_detail(job_id: int):
         state = get_state(get_db(), job_id)
     except JobNotFound:
         abort(404)
+    state["tank_info"] = get_job_tank_info(get_db(), job_id)
     return render_template("job.html", s=state)
 
 
@@ -139,6 +164,68 @@ def add_record_web(job_id: int):
 
 
 # ---------------------------------------------------------------------------
+# 药液槽（下槽登记）页面
+# ---------------------------------------------------------------------------
+
+@web_bp.get("/tanks")
+def tank_list():
+    tanks = list_tanks(get_db())
+    return render_template(
+        "tanks.html", tanks=tanks, paper_sizes=PAPER_SIZES,
+        default_paper_size=DEFAULT_PAPER_SIZE,
+    )
+
+
+@web_bp.post("/tanks")
+def create_tank_web():
+    try:
+        tank_id = create_tank(
+            get_db(), request.form.get("paper_size"), request.form.get("capacity")
+        )
+    except TankError as exc:
+        tanks = list_tanks(get_db())
+        return render_template(
+            "tanks.html", tanks=tanks, paper_sizes=PAPER_SIZES,
+            default_paper_size=DEFAULT_PAPER_SIZE,
+            tank_error=str(exc),
+            form_paper_size=request.form.get("paper_size") or DEFAULT_PAPER_SIZE,
+            form_capacity=request.form.get("capacity") or "",
+        ), 400
+    flash("新配药液槽已登记，容量与余量已入账。", "success")
+    return redirect(url_for("web.tank_detail", tank_id=tank_id))
+
+
+@web_bp.get("/tanks/<int:tank_id>")
+def tank_detail(tank_id: int):
+    import uuid as _uuid
+
+    try:
+        state = get_tank_state(get_db(), tank_id)
+    except TankNotFound:
+        abort(404)
+    # 表单幂等键：每次打开页面生成一个新单；重发同一表单即原单重发
+    state["form_client_key"] = _uuid.uuid4().hex
+    return render_template("tank_detail.html", t=state)
+
+
+@web_bp.post("/tanks/<int:tank_id>/confirm")
+def confirm_batch_web(tank_id: int):
+    try:
+        result = confirm_batch(get_db(), tank_id, request.form)
+    except TankNotFound:
+        abort(404)
+    except TankError as exc:
+        flash(f"下槽退回：{exc}", "error")
+        return redirect(url_for("web.tank_detail", tank_id=tank_id))
+
+    if result["outcome"] == "duplicate_batch":
+        flash(result["message"], "info")
+    else:
+        flash(result["message"], "success")
+    return redirect(url_for("web.tank_detail", tank_id=tank_id))
+
+
+# ---------------------------------------------------------------------------
 # JSON API（便于脚本化自测与外部集成）
 # ---------------------------------------------------------------------------
 
@@ -152,9 +239,13 @@ def api_create_job():
     try:
         payload = _json_payload()
         targets = normalize_targets(payload.get("targets"))
+        paper_size = payload.get("paper_size") or DEFAULT_PAPER_SIZE
     except PlannerError as exc:
         return jsonify({"ok": False, "error": str(exc)}), 400
-    job_id = create_job(get_db(), targets)
+    try:
+        job_id = create_job(get_db(), targets, paper_size)
+    except TankError as exc:
+        return jsonify({"ok": False, "error": str(exc)}), exc.status
     state = get_state(get_db(), job_id)
     return jsonify({"ok": True, "job_id": job_id, "state": state}), 201
 
@@ -207,3 +298,46 @@ def api_plan_preview_get():
     for index, step in enumerate(plan["steps"], start=1):
         step["op_no"] = index
     return jsonify({"ok": True, "plan": plan})
+
+
+# ---------------------------------------------------------------------------
+# 药液槽 JSON API
+# ---------------------------------------------------------------------------
+
+@api_bp.get("/tanks")
+def api_list_tanks():
+    return jsonify({"ok": True, "tanks": list_tanks(get_db())})
+
+
+@api_bp.post("/tanks")
+def api_create_tank():
+    try:
+        payload = _json_payload()
+        tank_id = create_tank(
+            get_db(), payload.get("paper_size"), payload.get("capacity")
+        )
+    except TankError as exc:
+        return jsonify({"ok": False, "error": str(exc)}), exc.status
+    state = get_tank_state(get_db(), tank_id)
+    return jsonify({"ok": True, "tank_id": tank_id, "state": state}), 201
+
+
+@api_bp.get("/tanks/<int:tank_id>")
+def api_tank_detail(tank_id: int):
+    try:
+        state = get_tank_state(get_db(), tank_id)
+    except TankNotFound:
+        return jsonify({"ok": False, "error": f"药液槽 #{tank_id} 不存在"}), 404
+    return jsonify({"ok": True, "state": state})
+
+
+@api_bp.post("/tanks/<int:tank_id>/confirm")
+def api_confirm_batch(tank_id: int):
+    try:
+        payload = _json_payload()
+        result = confirm_batch(get_db(), tank_id, payload)
+    except TankNotFound:
+        return jsonify({"ok": False, "error": f"药液槽 #{tank_id} 不存在"}), 404
+    except TankError as exc:
+        return jsonify({"ok": False, "error": str(exc), "outcome": "rejected"}), exc.status
+    return jsonify({"ok": True, **result}), 200

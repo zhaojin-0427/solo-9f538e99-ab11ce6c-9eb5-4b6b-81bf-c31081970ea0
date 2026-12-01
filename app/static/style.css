@@ -247,7 +247,50 @@ body {
   .strip-status-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .strip-grid { grid-template-columns: 1fr; }
   .form-grid-4 { grid-template-columns: 1fr; }
+  .form-grid-3 { grid-template-columns: 1fr; }
   .topbar-inner { flex-direction: column; align-items: flex-start; padding: 10px 20px; }
   .page-head h1 { font-size: 22px; }
   .card { padding: 18px 16px; }
+}
+
+/* ---------------- 药液槽 ---------------- */
+.form-grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; align-items: end; }
+.field-action { display: flex; align-items: flex-end; }
+.tank-form { margin: 0; }
+
+.capacity-card { padding: 20px 24px; }
+.capacity-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.capacity-item {
+  border: 1px solid var(--line); border-radius: 11px; padding: 16px 18px;
+  background: #fdf9f0; text-align: center;
+}
+.capacity-label { font-size: 13px; color: var(--ink-soft); font-weight: 700; }
+.capacity-num { font-size: 34px; line-height: 1.2; margin: 4px 0 2px; }
+.capacity-sub { font-size: 12.5px; color: var(--ink-soft); }
+.capacity-remain { background: var(--green-bg); border-color: var(--green-line); }
+.capacity-remain .capacity-num { color: var(--green); }
+.capacity-remain.is-exhausted { background: var(--red-bg); border-color: var(--red-line); }
+.capacity-remain.is-exhausted .capacity-num { color: var(--red); }
+
+.text-ok { color: var(--green); }
+.text-danger { color: var(--red); }
+.row-exhausted { background: #fef2f2; }
+.row-exhausted:hover { background: #fee2e2; }
+.row-dipped { opacity: .62; }
+.row-blocked { background: #faf7f0; }
+.row-eligible:hover { background: #f0fdf4; }
+.check-col { width: 44px; text-align: center; }
+.check-col input { width: 17px; height: 17px; cursor: pointer; vertical-align: middle; }
+
+.batch-block {
+  border: 1px solid var(--line); border-radius: 11px; padding: 14px 16px;
+  margin-bottom: 14px; background: #fdf9f0;
+}
+.batch-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
+.batch-head h3 { margin: 0; font-size: 15.5px; }
+.pick-list { margin: 8px 0 0; padding-left: 20px; display: grid; gap: 8px; }
+.pick-list li { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+
+@media (max-width: 980px) {
+  .capacity-grid { grid-template-columns: 1fr; }
 }
