@@ -1,0 +1,14 @@
+# 本地数据与缓存
+data/
+*.db
+*.db-wal
+*.db-shm
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# 编辑器/系统
+.DS_Store
+*.swp

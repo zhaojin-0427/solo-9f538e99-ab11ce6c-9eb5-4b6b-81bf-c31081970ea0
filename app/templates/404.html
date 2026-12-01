@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}未找到 · 暗房条带补光排程{% endblock %}
+{% block content %}
+<section class="card empty">
+  <div class="empty-mark">🔍</div>
+  <h1>404</h1>
+  <p class="muted">任务或页面不存在。</p>
+  <a class="btn btn-primary" href="{{ url_for('web.index') }}">返回任务列表</a>
+</section>
+{% endblock %}

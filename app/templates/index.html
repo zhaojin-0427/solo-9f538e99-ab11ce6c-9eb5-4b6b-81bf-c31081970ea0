@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block title %}任务列表 · 暗房条带补光排程{% endblock %}
+{% block content %}
+<section class="page-head">
+  <div>
+    <h1>相纸补光任务</h1>
+    <p class="muted">录入至多 6 条并排条带各自需要的补光秒数（整数 0～6），系统排出用时最短的步骤；停灯后按操作号登记实曝，每次按实曝重排。</p>
+  </div>
+  <a class="btn btn-primary" href="{{ url_for('web.new_job') }}">新建相纸任务</a>
+</section>
+
+{% if jobs %}
+<div class="card table-card">
+  <table class="table">
+    <thead>
+      <tr>
+        <th>任务号</th>
+        <th>创建时间</th>
+        <th>条带数</th>
+        <th>目标秒数（第 1～N 条）</th>
+        <th>实曝登记</th>
+        <th>排程版本</th>
+        <th>状态</th>
+        <th></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for j in jobs %}
+      <tr class="row-status-{{ j.status }}">
+        <td class="mono">#{{ j.id }}</td>
+        <td class="nowrap">{{ j.created_at }}</td>
+        <td>{{ j.strip_count }}</td>
+        <td>
+          <span class="chip-row">
+            {% for t in j.targets %}<span class="chip chip-target">{{ t }}s</span>{% endfor %}
+          </span>
+        </td>
+        <td>{{ j.record_count }} 条</td>
+        <td>v{{ j.plan_versions }}</td>
+        <td><span class="badge badge-{{ j.status }}">{{ j.status_label }}</span></td>
+        <td class="text-right"><a class="btn btn-secondary btn-sm" href="{{ url_for('web.job_detail', job_id=j.id) }}">打开</a></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<div class="card empty">
+  <div class="empty-mark">🎞️</div>
+  <h2>还没有补光任务</h2>
+  <p class="muted">基础曝光完成后，为这张相纸的各条带录入还需补光的整秒数。</p>
+  <a class="btn btn-primary" href="{{ url_for('web.new_job') }}">开始录入目标</a>
+</div>
+{% endif %}
+
+<section class="card rules-card">
+  <h2>排程与登记规则</h2>
+  <ul class="rules">
+    <li>遮光板每次只露出<strong>连续的 1～3 条</strong>；一个步骤对该区间开灯照射若干<strong>整秒</strong>。</li>
+    <li>每个步骤的用时 = <strong>开灯秒数 + 移板 2 秒</strong>；系统在恰好补足各条带的前提下求总用时最短的步骤组合。</li>
+    <li>停灯后按<strong>操作号</strong>登记实际照到的条带与整秒数：同号同内容只记一次；同号内容有出入则退回。</li>
+    <li>每登记一次实曝即按实曝重排；若某条带累计实曝超过目标，记录保留、停止续排并提示<strong>换纸</strong>。</li>
+  </ul>
+</section>
+{% endblock %}

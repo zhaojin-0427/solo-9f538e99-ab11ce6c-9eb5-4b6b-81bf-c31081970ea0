@@ -1,0 +1,255 @@
+{% extends "base.html" %}
+{% block title %}任务 #{{ s.job.id }} · 暗房补光排程{% endblock %}
+{% block content %}
+<section class="page-head job-head">
+  <div>
+    <h1>
+      相纸任务 <span class="mono">#{{ s.job.id }}</span>
+      <span class="badge badge-{{ s.status }}">{{ s.status_label }}</span>
+    </h1>
+    <p class="muted">
+      创建于 {{ s.job.created_at }} · 共 {{ s.strip_count }} 条并排条带 ·
+      每步移板固定 2 秒
+    </p>
+  </div>
+  <div class="head-actions">
+    <a class="btn btn-secondary" href="{{ url_for('web.index') }}">任务列表</a>
+    <a class="btn btn-primary" href="{{ url_for('web.new_job') }}">换纸 / 新建任务</a>
+  </div>
+</section>
+
+{% if s.status == 'spoiled' %}
+<div class="banner banner-danger" role="alert">
+  <div class="banner-icon">⚠</div>
+  <div class="banner-body">
+    <h2>检测到条带超量，已停止续排 —— 请更换相纸</h2>
+    <p>{{ s.job.spoil_detail or '有条带累计实曝秒数超过目标补光秒数。' }}</p>
+    <p class="banner-note">所有实曝记录均已保留在下方台账中，不会被删除或改写；本任务不再生成新的排程步骤。请更换新相纸后点击「换纸 / 新建任务」重新录入。</p>
+    <a class="btn btn-danger" href="{{ url_for('web.new_job') }}">更换相纸并新建任务</a>
+  </div>
+</div>
+{% elif s.status == 'completed' %}
+<div class="banner banner-success" role="status">
+  <div class="banner-icon">✓</div>
+  <div class="banner-body">
+    <h2>各条带已恰好补足，任务完成</h2>
+    <p>累计实曝与目标秒数完全一致，无需继续补光。实曝台账已按操作号保存。</p>
+  </div>
+</div>
+{% endif %}
+
+{# ---------------- 目标 / 实曝对照 ---------------- #}
+<section class="card">
+  <h2>条带目标与实曝对照</h2>
+  <div class="strip-status-grid">
+    {% for st in s.strips %}
+    <div class="strip-status strip-{{ st.state }}">
+      <div class="strip-status-name">第 {{ st.strip }} 条</div>
+      <div class="strip-status-nums">
+        <span class="num-target">目标 {{ st.target }}s</span>
+        <span class="num-arrow">→</span>
+        <span class="num-actual">实曝 {{ st.actual }}s</span>
+      </div>
+      <div class="strip-status-state">
+        {% if st.state == 'over' %}超量 {{ st.over }}s{% elif st.state == 'done' %}已恰好补足{% else %}还需 {{ st.remaining }}s{% endif %}
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+</section>
+
+<div class="two-col">
+  {# ---------------- 当前排程 ---------------- #}
+  <section class="card plan-card">
+    <div class="card-head">
+      <h2>
+        {% if s.status == 'spoiled' %}当前排程（已冻结）
+        {% elif s.status == 'completed' %}最终排程
+        {% else %}当前最优步骤{% endif %}
+      </h2>
+      {% if s.current_plan %}
+      <span class="version-tag">v{{ s.current_plan.version_no }} · {{ s.current_plan.reason }}</span>
+      {% endif %}
+    </div>
+
+    {% if s.current_plan and s.current_plan.steps %}
+    <div class="table-wrap">
+      <table class="table table-plan">
+        <thead>
+          <tr>
+            <th>操作号</th>
+            <th>露出条带（连续 1～3 条）</th>
+            <th class="num">开灯秒数</th>
+            <th class="num">移板</th>
+            <th class="num">本步用时</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for step in s.current_plan.steps %}
+          <tr>
+            <td><span class="op-no">#{{ step.op_no }}</span></td>
+            <td>{{ step.range_label }}</td>
+            <td class="num mono">{{ step.seconds }}</td>
+            <td class="num mono">{{ step.move_seconds }}s</td>
+            <td class="num mono strong">{{ step.step_total }}s</td>
+            <td class="text-right">
+              <button type="button" class="btn btn-secondary btn-xs js-fill-record"
+                      data-op-no="{{ step.op_no }}"
+                      data-start="{{ step.start_strip }}"
+                      data-end="{{ step.end_strip }}"
+                      data-seconds="{{ step.seconds }}">预填登记</button>
+              <form method="post" class="inline-form"
+                    action="{{ url_for('web.add_record_web', job_id=s.job.id) }}">
+                <input type="hidden" name="op_no" value="{{ step.op_no }}">
+                <input type="hidden" name="start" value="{{ step.start_strip }}">
+                <input type="hidden" name="end" value="{{ step.end_strip }}">
+                <input type="hidden" name="seconds" value="{{ step.seconds }}">
+                <button type="submit" class="btn btn-primary btn-xs">按此步登记</button>
+              </form>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+        <tfoot>
+          <tr class="totals-row">
+            <td colspan="2">合计（{{ s.current_plan.steps_count }} 步）</td>
+            <td class="num mono">开灯 {{ s.current_plan.light_total }}s</td>
+            <td class="num mono">移板 {{ s.current_plan.move_total }}s</td>
+            <td class="num mono strong">总用时 {{ s.current_plan.total_seconds }}s</td>
+            <td></td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+    <p class="hint">
+      总用时 = 开灯合计 {{ s.current_plan.light_total }} 秒 + 移板合计
+      {{ s.current_plan.move_total }} 秒（{{ s.current_plan.steps_count }} 步 × 2 秒）。
+      该排程基于<strong>最新实曝后的剩余量</strong>计算；每次登记实曝后都会自动重排并生成新版本。
+    </p>
+    {% elif s.status == 'completed' %}
+    <p class="empty-inline">所有条带均已补足，没有待执行步骤。</p>
+    {% elif s.status == 'spoiled' %}
+    <p class="empty-inline">已超量，停止续排，不再生成步骤；请更换相纸。</p>
+    {% else %}
+    <p class="empty-inline">目标全为 0，无需补光步骤。</p>
+    {% endif %}
+
+    {% if s.plan_versions|length > 1 %}
+    <details class="history">
+      <summary>查看历史排程版本（{{ s.plan_versions|length }} 版）</summary>
+      {% for v in s.plan_versions|reverse %}
+      <div class="history-version">
+        <h3>v{{ v.version_no }} · {{ v.reason }} <span class="muted">{{ v.created_at }}</span></h3>
+        <table class="table table-compact">
+          <thead><tr><th>操作号</th><th>条带</th><th class="num">开灯</th><th class="num">本步</th></tr></thead>
+          <tbody>
+            {% for st in v.steps %}
+            <tr>
+              <td class="mono">#{{ st.op_no }}</td>
+              <td>{{ st.range_label }}</td>
+              <td class="num mono">{{ st.seconds }}s</td>
+              <td class="num mono">{{ st.step_total }}s</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% endfor %}
+    </details>
+    {% endif %}
+  </section>
+
+  {# ---------------- 实曝登记 ---------------- #}
+  <section class="card record-card">
+    <div class="card-head">
+      <h2>停灯后登记实曝</h2>
+      <span class="version-tag">按操作号 · 整秒数</span>
+    </div>
+    <p class="hint">
+      登记现场实际照到的条带与整秒数。同一操作号、相同内容重复提交只记一次；
+      同一操作号内容不同会被<strong>退回</strong>。可点左侧「预填登记」把某步计划带入下表，再按实际情况修改。
+    </p>
+    <form method="post" action="{{ url_for('web.add_record_web', job_id=s.job.id) }}"
+          class="record-form" id="record-form">
+      <div class="form-grid-4">
+        <div class="field">
+          <label for="record-op-no">操作号</label>
+          <input type="number" id="record-op-no" name="op_no" min="1" step="1" required
+                 class="input" list="op-options" placeholder="如 1">
+          <datalist id="op-options">
+            {% for o in s.op_options %}
+            <option value="{{ o.op_no }}">{{ o.range_label }} · {{ o.seconds }}s（v{{ o.version_no }}{% if o.recorded %} · 已登记{% endif %}）</option>
+            {% endfor %}
+          </datalist>
+        </div>
+        <div class="field">
+          <label for="record-start">实际起始条带</label>
+          <select id="record-start" name="start" class="input" required>
+            {% for i in range(1, s.strip_count + 1) %}<option value="{{ i }}">第 {{ i }} 条</option>{% endfor %}
+          </select>
+        </div>
+        <div class="field">
+          <label for="record-end">实际结束条带</label>
+          <select id="record-end" name="end" class="input" required>
+            {% for i in range(1, s.strip_count + 1) %}<option value="{{ i }}">第 {{ i }} 条</option>{% endfor %}
+          </select>
+        </div>
+        <div class="field">
+          <label for="record-seconds">实际整秒数</label>
+          <input type="number" id="record-seconds" name="seconds" min="0" step="1" required
+                 class="input" placeholder="整数秒">
+        </div>
+      </div>
+      <div class="form-actions">
+        <button type="submit" class="btn btn-primary">登记实曝并按实曝重排</button>
+        <span class="hint">区间必须是连续 1～3 条；登记后系统自动重算剩余并重新排程。</span>
+      </div>
+    </form>
+  </section>
+</div>
+
+{# ---------------- 实曝台账 ---------------- #}
+<section class="card">
+  <div class="card-head">
+    <h2>实曝记录台账</h2>
+    <span class="version-tag">共 {{ s.record_count }} 条 · SQLite 持久化</span>
+  </div>
+  {% if s.records %}
+  <div class="table-wrap">
+    <table class="table table-records">
+      <thead>
+        <tr>
+          <th>操作号</th>
+          <th>实际照到的条带</th>
+          <th class="num">实曝整秒</th>
+          <th>与该号计划比对</th>
+          <th>登记时间</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in s.records %}
+        <tr class="{% if r.matches_plan is false %}row-mismatch{% endif %}">
+          <td><span class="op-no">#{{ r.op_no }}</span></td>
+          <td>{{ r.range_label }}</td>
+          <td class="num mono strong">{{ r.seconds }}s</td>
+          <td>
+            {% if r.planned is none %}
+              <span class="tag tag-neutral">无对应计划号</span>
+            {% elif r.matches_plan %}
+              <span class="tag tag-ok">与 v{{ r.planned.version_no }} 计划一致</span>
+            {% else %}
+              <span class="tag tag-warn">与 v{{ r.planned.version_no }} 计划有出入</span>
+            {% endif %}
+          </td>
+          <td class="nowrap muted">{{ r.created_at }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="empty-inline">尚未登记实曝记录。停灯后请在上方表单按操作号登记。</p>
+  {% endif %}
+</section>
+{% endblock %}

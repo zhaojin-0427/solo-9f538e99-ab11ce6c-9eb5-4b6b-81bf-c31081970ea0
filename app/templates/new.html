@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% block title %}录入补光目标 · 暗房条带补光排程{% endblock %}
+{% block content %}
+{% set submitted_targets = request.form.getlist('targets') %}
+{% set current_count = request.form.get('count') or '6' %}
+<section class="page-head">
+  <div>
+    <h1>录入各条带补光秒数</h1>
+    <p class="muted">一张相纸至多 6 条并排条带；每条填写基础曝光后还需补光的整秒数（0～6，0 表示该条无需补光）。</p>
+  </div>
+  <a class="btn btn-ghost" href="{{ url_for('web.index') }}">← 返回任务列表</a>
+</section>
+
+{% if error %}
+<div class="flash flash-error" role="alert">
+  <span class="flash-icon">✕</span><span>{{ error }}</span>
+</div>
+{% endif %}
+
+<form method="post" action="{{ url_for('web.create_job_web') }}" class="card form-card" id="target-form" novalidate>
+  <div class="form-row">
+    <label for="strip-count" class="field-label">条带数量</label>
+    <select id="strip-count" name="count" class="input input-sm">
+      {% for c in range(1, 7) %}
+      <option value="{{ c }}" {% if current_count == c|string %}selected{% endif %}>{{ c }} 条</option>
+      {% endfor %}
+    </select>
+    <span class="hint">选择后只显示对应数量的录入行（不支持 JavaScript 时也可直接提交，服务端按数量截取）。</span>
+  </div>
+
+  <div class="strip-grid" id="strip-grid">
+    {% for i in range(1, 7) %}
+    <div class="strip-row" data-strip-row="{{ i }}">
+      <label class="strip-label" for="target-{{ i }}">
+        <span class="strip-index">第 {{ i }} 条</span>
+        <span class="strip-sub">并排条带</span>
+      </label>
+      <div class="input-suffix">
+        <input
+          type="number"
+          id="target-{{ i }}"
+          name="targets"
+          min="0"
+          max="6"
+          step="1"
+          inputmode="numeric"
+          class="input target-input"
+          placeholder="0–6"
+          value="{{ submitted_targets[i-1] if submitted_targets|length >= i else '' }}"
+        >
+        <span class="suffix">秒</span>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+
+  <div class="form-actions">
+    <button type="submit" class="btn btn-primary btn-lg">保存目标并排程</button>
+    <a class="btn btn-ghost" href="{{ url_for('web.index') }}">取消</a>
+    <span class="hint">提交后立即用 SQLite 保存目标，并给出最短总用时的步骤与操作号。</span>
+  </div>
+</form>
+
+<section class="card rules-card">
+  <h2>排程示例</h2>
+  <table class="table table-compact">
+    <thead><tr><th>目标（第 1～N 条，秒）</th><th>最优步骤</th><th>总用时</th></tr></thead>
+    <tbody>
+      <tr><td class="mono">3, 3, 3</td><td>操作号 1：遮光板露出第 1–3 条，开灯 3 秒</td><td class="mono">3 + 2 = <strong>5 秒</strong></td></tr>
+      <tr><td class="mono">6, 0, 6</td><td>操作号 1：第 1 条 @6 秒；操作号 2：第 3 条 @6 秒</td><td class="mono">(6+2)×2 = <strong>16 秒</strong></td></tr>
+      <tr><td class="mono">2, 2, 0, 2, 2</td><td>第 1–2 条 @2 秒；第 4–5 条 @2 秒</td><td class="mono">(2+2)×2 = <strong>8 秒</strong></td></tr>
+    </tbody>
+  </table>
+</section>
+{% endblock %}

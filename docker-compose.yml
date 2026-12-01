@@ -1,0 +1,27 @@
+services:
+  darkroom:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: darkroom-strip-exposure:latest
+    container_name: darkroom-flask
+    # 容器内 gunicorn 监听 5000（Flask 惯例端口）；
+    # 同时发布宿主机 5000 与 8000，方便不同评测/访问习惯。
+    ports:
+      - "5000:5000"
+      - "8000:5000"
+    environment:
+      DARKROOM_DB: /data/darkroom.db
+      SECRET_KEY: ${SECRET_KEY:-darkroom-compose-secret-key}
+    volumes:
+      - darkroom-data:/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/healthz', timeout=5)"]
+      interval: 10s
+      timeout: 5s
+      start_period: 6s
+      retries: 6
+
+volumes:
+  darkroom-data:
